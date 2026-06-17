@@ -9,6 +9,9 @@ Source: litellm/llms/xai/responses/transformation.py
 
 import os
 import sys
+from unittest.mock import MagicMock
+
+import httpx
 
 sys.path.insert(0, os.path.abspath("../../../../.."))
 
@@ -309,3 +312,91 @@ class TestXAIResponsesAPITransformation:
         # Verify function tool is unchanged
         assert result["tools"][3]["type"] == "function"
         assert result["tools"][3]["name"] == "get_weather"
+
+
+def _build_raw_xai_response(usage: dict) -> httpx.Response:
+    body = {
+        "id": "resp_123",
+        "object": "response",
+        "created_at": 1700000000,
+        "model": "grok-4.20-multi-agent-0309",
+        "status": "completed",
+        "output": [],
+        "usage": usage,
+    }
+    request = httpx.Request("POST", "https://api.x.ai/v1/responses")
+    return httpx.Response(200, json=body, request=request)
+
+
+class TestXAIResponsesCostTracking:
+    """xAI reports the authoritative billed cost (tokens + tool calls) in the
+    Responses API usage; the transformation must surface it as the provider cost."""
+
+    def test_cost_in_usd_ticks_sets_response_cost_header(self):
+        config = XAIResponsesAPIConfig()
+        tool_usage = {"web_search_calls": 4, "code_interpreter_calls": 4}
+        raw = _build_raw_xai_response(
+            {
+                "input_tokens": 33732,
+                "output_tokens": 2741,
+                "total_tokens": 36473,
+                "cost_in_usd_ticks": 694623000,
+                "server_side_tool_usage_details": tool_usage,
+            }
+        )
+
+        response = config.transform_response_api_response(
+            model="grok-4.20-multi-agent-0309",
+            raw_response=raw,
+            logging_obj=MagicMock(),
+        )
+
+        # 694623000 ticks / 1e10 = $0.0694623, xAI's exact billed amount
+        assert response._hidden_params["additional_headers"][
+            "llm_provider-x-litellm-response-cost"
+        ] == pytest.approx(0.0694623)
+        # per-tool counts stashed for the recompute fallback
+        assert (
+            response._hidden_params["xai_server_side_tool_usage"] == tool_usage
+        )
+
+    def test_response_cost_calculator_honors_ticks_header(self):
+        """The cost header set from ticks must flow through to the final response cost
+        without recomputation (the contract the transformation depends on)."""
+        import litellm.cost_calculator as cost_calculator
+        from litellm.types.llms.openai import ResponsesAPIResponse
+
+        response = ResponsesAPIResponse.model_construct(
+            id="resp_123", model="grok-4.20-multi-agent-0309", output=[], usage=None
+        )
+        response._hidden_params = {
+            "additional_headers": {
+                "llm_provider-x-litellm-response-cost": 0.0694623
+            }
+        }
+
+        cost = cost_calculator.response_cost_calculator(
+            response_object=response,
+            model="grok-4.20-multi-agent-0309",
+            custom_llm_provider="xai",
+            call_type="aresponses",
+            optional_params={},
+        )
+
+        assert cost == pytest.approx(0.0694623)
+
+    def test_missing_cost_in_usd_ticks_does_not_set_response_cost(self):
+        config = XAIResponsesAPIConfig()
+        raw = _build_raw_xai_response(
+            {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110}
+        )
+
+        response = config.transform_response_api_response(
+            model="grok-4.3", raw_response=raw, logging_obj=MagicMock()
+        )
+
+        assert (
+            "llm_provider-x-litellm-response-cost"
+            not in response._hidden_params.get("additional_headers", {})
+        )
+        assert "xai_server_side_tool_usage" not in response._hidden_params

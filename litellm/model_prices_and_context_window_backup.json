@@ -36847,6 +36847,13 @@
         "max_tokens": 2000000,
         "mode": "chat",
         "output_cost_per_token": 6e-06,
+        "server_side_tool_cost_per_call": {
+            "attachment_search": 0.01,
+            "code_execution": 0.005,
+            "collections_search": 0.0025,
+            "web_search": 0.005,
+            "x_search": 0.005
+        },
         "source": "https://docs.x.ai/docs/models",
         "supports_function_calling": true,
         "supports_prompt_caching": true,
@@ -36864,6 +36871,13 @@
         "max_tokens": 2000000,
         "mode": "chat",
         "output_cost_per_token": 6e-06,
+        "server_side_tool_cost_per_call": {
+            "attachment_search": 0.01,
+            "code_execution": 0.005,
+            "collections_search": 0.0025,
+            "web_search": 0.005,
+            "x_search": 0.005
+        },
         "source": "https://docs.x.ai/docs/models",
         "supports_function_calling": true,
         "supports_prompt_caching": true,
@@ -36881,6 +36895,13 @@
         "max_tokens": 2000000,
         "mode": "chat",
         "output_cost_per_token": 6e-06,
+        "server_side_tool_cost_per_call": {
+            "attachment_search": 0.01,
+            "code_execution": 0.005,
+            "collections_search": 0.0025,
+            "web_search": 0.005,
+            "x_search": 0.005
+        },
         "source": "https://docs.x.ai/docs/models",
         "supports_function_calling": true,
         "supports_reasoning": true,
@@ -36897,6 +36918,13 @@
         "max_tokens": 2000000,
         "mode": "chat",
         "output_cost_per_token": 6e-06,
+        "server_side_tool_cost_per_call": {
+            "attachment_search": 0.01,
+            "code_execution": 0.005,
+            "collections_search": 0.0025,
+            "web_search": 0.005,
+            "x_search": 0.005
+        },
         "source": "https://docs.x.ai/docs/models",
         "supports_function_calling": true,
         "supports_prompt_caching": true,
@@ -36916,6 +36944,13 @@
         "mode": "chat",
         "output_cost_per_token": 2.5e-06,
         "output_cost_per_token_above_200k_tokens": 5e-06,
+        "server_side_tool_cost_per_call": {
+            "attachment_search": 0.01,
+            "code_execution": 0.005,
+            "collections_search": 0.0025,
+            "web_search": 0.005,
+            "x_search": 0.005
+        },
         "source": "https://docs.x.ai/docs/models",
         "supports_function_calling": true,
         "supports_prompt_caching": true,
@@ -36937,6 +36972,13 @@
         "mode": "chat",
         "output_cost_per_token": 2.5e-06,
         "output_cost_per_token_above_200k_tokens": 5e-06,
+        "server_side_tool_cost_per_call": {
+            "attachment_search": 0.01,
+            "code_execution": 0.005,
+            "collections_search": 0.0025,
+            "web_search": 0.005,
+            "x_search": 0.005
+        },
         "source": "https://docs.x.ai/docs/models",
         "supports_function_calling": true,
         "supports_prompt_caching": true,

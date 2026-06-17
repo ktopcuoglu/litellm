@@ -202,6 +202,12 @@ DEFAULT_REASONING_EFFORT_MINIMAL_THINKING_BUDGET = int(
 # Provider-specific API base URLs
 XAI_API_BASE = "https://api.x.ai/v1"
 
+# xAI reports request cost in its Responses API usage as integer "ticks": 1 USD = 10^10 ticks
+XAI_USD_TICKS_PER_DOLLAR = 10_000_000_000
+
+# _hidden_params key for stashing xAI's per-tool server-side call counts (cost recompute fallback)
+XAI_SERVER_SIDE_TOOL_USAGE_HIDDEN_PARAM = "xai_server_side_tool_usage"
+
 DEFAULT_REASONING_EFFORT_LOW_THINKING_BUDGET = int(
     os.getenv("DEFAULT_REASONING_EFFORT_LOW_THINKING_BUDGET", 1024)
 )

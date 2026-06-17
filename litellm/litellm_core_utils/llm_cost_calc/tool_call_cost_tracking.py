@@ -5,7 +5,10 @@ Helper utilities for tracking the cost of built-in tools.
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import litellm
-from litellm.constants import OPENAI_FILE_SEARCH_COST_PER_1K_CALLS
+from litellm.constants import (
+    OPENAI_FILE_SEARCH_COST_PER_1K_CALLS,
+    XAI_SERVER_SIDE_TOOL_USAGE_HIDDEN_PARAM,
+)
 from litellm.litellm_core_utils.llm_cost_calc.utils import _get_web_search_requests
 from litellm.types.llms.openai import (
     FileSearchTool,
@@ -49,6 +52,14 @@ class StandardBuiltInToolCostTracking:
         """
         standard_built_in_tools_params = standard_built_in_tools_params or {}
 
+        # xAI executes multiple server-side tools per request and reports per-tool
+        # call counts; sum them here rather than fall through to the single-tool paths
+        xai_tool_cost = StandardBuiltInToolCostTracking._handle_xai_server_side_tools(
+            model=model, response_object=response_object
+        )
+        if xai_tool_cost is not None:
+            return xai_tool_cost
+
         # Handle web search
         if StandardBuiltInToolCostTracking.response_object_includes_web_search_call(
             response_object=response_object, usage=usage
@@ -75,6 +86,49 @@ class StandardBuiltInToolCostTracking:
             model=model,
             custom_llm_provider=custom_llm_provider,
             standard_built_in_tools_params=standard_built_in_tools_params,
+        )
+
+    # Maps xAI usage.server_side_tool_usage_details keys to ServerSideToolCostPerCall keys.
+    # document_search uses xAI "File Attachments" pricing; verify if xAI documents it explicitly.
+    # mcp_calls is omitted: xAI bills it per-token, not per-call.
+    _XAI_TOOL_USAGE_KEY_TO_RATE_KEY = {
+        "web_search_calls": "web_search",
+        "x_search_calls": "x_search",
+        "code_interpreter_calls": "code_execution",
+        "file_search_calls": "collections_search",
+        "document_search_calls": "attachment_search",
+    }
+
+    @staticmethod
+    def _handle_xai_server_side_tools(
+        model: str, response_object: Any
+    ) -> Optional[float]:
+        """
+        Recompute fallback for xAI server-side tool cost from per-tool call counts.
+
+        Returns the summed per-call cost when the response carries xAI's stashed
+        tool counts, else None so non-xAI responses fall through. Only reached when
+        xAI omits cost_in_usd_ticks; otherwise the provider cost short-circuits first.
+        """
+        hidden_params = getattr(response_object, "_hidden_params", None)
+        if not isinstance(hidden_params, dict):
+            return None
+        tool_usage = hidden_params.get(XAI_SERVER_SIDE_TOOL_USAGE_HIDDEN_PARAM)
+        if not isinstance(tool_usage, dict):
+            return None
+
+        model_info = StandardBuiltInToolCostTracking._safe_get_model_info(
+            model=model, custom_llm_provider="xai"
+        )
+        rates: Dict[str, Any] = (
+            dict(model_info.get("server_side_tool_cost_per_call") or {})
+            if model_info is not None
+            else {}
+        )
+
+        return sum(
+            int(tool_usage.get(usage_key) or 0) * float(rates.get(rate_key, 0.0))
+            for usage_key, rate_key in StandardBuiltInToolCostTracking._XAI_TOOL_USAGE_KEY_TO_RATE_KEY.items()
         )
 
     @staticmethod

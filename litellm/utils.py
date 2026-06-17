@@ -6190,6 +6190,9 @@ def _get_model_info_helper(  # noqa: PLR0915
                 search_context_cost_per_query=_model_info.get(
                     "search_context_cost_per_query", None
                 ),
+                server_side_tool_cost_per_call=_model_info.get(
+                    "server_side_tool_cost_per_call", None
+                ),
                 tpm=_model_info.get("tpm", None),
                 rpm=_model_info.get("rpm", None),
                 ocr_cost_per_page=_model_info.get("ocr_cost_per_page", None),

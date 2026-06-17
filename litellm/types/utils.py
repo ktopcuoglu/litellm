@@ -159,6 +159,14 @@ class SearchContextCostPerQuery(TypedDict, total=False):
     search_context_size_high: float
 
 
+class ServerSideToolCostPerCall(TypedDict, total=False):
+    web_search: float
+    x_search: float
+    code_execution: float
+    collections_search: float
+    attachment_search: float
+
+
 class AgenticLoopParams(TypedDict, total=False):
     """
     Parameters passed to agentic loop hooks (e.g., WebSearch interception).
@@ -265,6 +273,9 @@ class ModelInfoBase(ProviderSpecificModelInfo, total=False):
     search_context_cost_per_query: Optional[
         SearchContextCostPerQuery
     ]  # Cost for using web search tool
+    server_side_tool_cost_per_call: Optional[
+        ServerSideToolCostPerCall
+    ]  # Per-call cost for provider-executed server-side tools (xAI agentic tools)
     citation_cost_per_token: Optional[float]  # Cost per citation token for Perplexity
     tiered_pricing: Optional[
         List[Dict[str, Any]]

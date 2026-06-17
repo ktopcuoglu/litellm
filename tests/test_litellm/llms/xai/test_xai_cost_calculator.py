@@ -5,6 +5,9 @@ Test suite for XAI cost calculation functionality.
 import math
 import os
 import sys
+from types import SimpleNamespace
+
+import pytest
 
 import litellm
 from litellm.types.utils import (
@@ -471,3 +474,74 @@ class TestXAICostCalculator:
 
         assert math.isclose(prompt_cost, expected_prompt_cost, rel_tol=1e-10)
         assert math.isclose(completion_cost, expected_completion_cost, rel_tol=1e-10)
+
+
+class TestXAIServerSideToolCostFallback:
+    """Fallback per-call tool cost when xAI omits cost_in_usd_ticks.
+
+    Source: litellm/litellm_core_utils/llm_cost_calc/tool_call_cost_tracking.py
+    Rates: model_prices_and_context_window.json -> server_side_tool_cost_per_call
+    """
+
+    MODEL = "xai/grok-4.20-multi-agent-beta-0309"
+
+    def setup_method(self):
+        import json
+
+        try:
+            with open("model_prices_and_context_window.json", "r") as f:
+                litellm.model_cost = json.load(f)
+        except FileNotFoundError:
+            os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+            litellm.model_cost = litellm.get_model_cost_map(url="")
+
+    def _cost(self, tool_usage: dict) -> float:
+        from litellm.litellm_core_utils.llm_cost_calc.tool_call_cost_tracking import (
+            StandardBuiltInToolCostTracking,
+        )
+
+        response_object = SimpleNamespace(
+            _hidden_params={"xai_server_side_tool_usage": tool_usage}
+        )
+        return StandardBuiltInToolCostTracking.get_cost_for_built_in_tools(
+            model=self.MODEL,
+            response_object=response_object,
+            usage=None,
+            custom_llm_provider="xai",
+        )
+
+    def test_sums_all_billable_tools(self):
+        cost = self._cost(
+            {
+                "web_search_calls": 4,
+                "x_search_calls": 1,
+                "code_interpreter_calls": 4,
+                "file_search_calls": 2,
+                "document_search_calls": 1,
+                "mcp_calls": 5,
+            }
+        )
+        # mcp is billed per-token, not per-call, so it is excluded here
+        expected = (
+            4 * 0.005 + 1 * 0.005 + 4 * 0.005 + 2 * 0.0025 + 1 * 0.01
+        )
+        assert cost == pytest.approx(expected)
+
+    def test_document_search_uses_attachment_rate(self):
+        assert self._cost({"document_search_calls": 3}) == pytest.approx(3 * 0.01)
+
+    def test_mcp_calls_are_not_charged_per_call(self):
+        assert self._cost({"mcp_calls": 9}) == pytest.approx(0.0)
+
+    def test_falls_through_when_no_tool_usage_stashed(self):
+        from litellm.litellm_core_utils.llm_cost_calc.tool_call_cost_tracking import (
+            StandardBuiltInToolCostTracking,
+        )
+
+        assert (
+            StandardBuiltInToolCostTracking._handle_xai_server_side_tools(
+                model=self.MODEL,
+                response_object=SimpleNamespace(_hidden_params={}),
+            )
+            is None
+        )

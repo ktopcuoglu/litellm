@@ -1,13 +1,22 @@
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
+import httpx
+
 import litellm
 from litellm._logging import verbose_logger
-from litellm.constants import XAI_API_BASE
+from litellm.constants import (
+    XAI_API_BASE,
+    XAI_SERVER_SIDE_TOOL_USAGE_HIDDEN_PARAM,
+    XAI_USD_TICKS_PER_DOLLAR,
+)
 from litellm.exceptions import AuthenticationError
 from litellm.llms.openai.responses.transformation import OpenAIResponsesAPIConfig
 from litellm.llms.xai.common_utils import XAIModelInfo
 from litellm.secret_managers.main import get_secret_str
-from litellm.types.llms.openai import ResponsesAPIOptionalRequestParams
+from litellm.types.llms.openai import (
+    ResponsesAPIOptionalRequestParams,
+    ResponsesAPIResponse,
+)
 from litellm.types.llms.xai import XAIWebSearchTool, XAIXSearchTool
 from litellm.types.router import GenericLiteLLMParams
 from litellm.types.utils import LlmProviders
@@ -207,6 +216,52 @@ class XAIResponsesAPIConfig(OpenAIResponsesAPIConfig):
             params["tools"] = transformed_tools
 
         return params
+
+    def transform_response_api_response(
+        self,
+        model: str,
+        raw_response: httpx.Response,
+        logging_obj: LiteLLMLoggingObj,
+    ) -> ResponsesAPIResponse:
+        response = super().transform_response_api_response(
+            model=model, raw_response=raw_response, logging_obj=logging_obj
+        )
+        self._track_xai_cost_and_tool_usage(
+            response=response, raw_response=raw_response
+        )
+        return response
+
+    @staticmethod
+    def _track_xai_cost_and_tool_usage(
+        response: ResponsesAPIResponse, raw_response: httpx.Response
+    ) -> None:
+        """
+        xAI's Responses API reports the authoritative billed amount (tokens + every
+        server-side tool call + discounts) as ``usage.cost_in_usd_ticks``. Surface it
+        as the provider response cost so cost tracking trusts xAI's number instead of
+        recomputing. The per-tool call counts are stashed for the recompute fallback
+        used when xAI omits the cost.
+        """
+        try:
+            usage = raw_response.json().get("usage")
+        except Exception as e:
+            verbose_logger.debug(f"XAI: could not read usage for cost tracking: {e}")
+            return
+
+        if not isinstance(usage, dict):
+            return
+
+        cost_in_usd_ticks = usage.get("cost_in_usd_ticks")
+        if cost_in_usd_ticks is not None:
+            response._hidden_params.setdefault("additional_headers", {})[
+                "llm_provider-x-litellm-response-cost"
+            ] = (float(cost_in_usd_ticks) / XAI_USD_TICKS_PER_DOLLAR)
+
+        tool_usage = usage.get("server_side_tool_usage_details")
+        if isinstance(tool_usage, dict):
+            response._hidden_params[XAI_SERVER_SIDE_TOOL_USAGE_HIDDEN_PARAM] = (
+                tool_usage
+            )
 
     def validate_environment(
         self, headers: dict, model: str, litellm_params: Optional[GenericLiteLLMParams]
